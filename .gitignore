@@ -1,0 +1,10 @@
+node_modules/
+.nexus/
+*.tgz
+*.log
+dist/
+coverage/
+.tsbuildinfo
+nexus.config.json
+.env
+.env.local

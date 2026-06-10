@@ -1,0 +1,57 @@
+# Dev files
+node_modules/
+.nexus/
+*.test.ts
+tests/
+docs/
+.agents/
+
+# Build artifacts
+dist/
+*.tsbuildinfo
+
+# Config (user creates their own via `nexus init`)
+nexus.config.json
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
+
+# Coverage
+coverage/
+
+# Git
+.git/
+.gitignore
+
+# Skill catalog — exclude bulky content, keep only SKILL.md files
+skills/catalog/*/benchmarks/
+skills/catalog/*/demo/
+skills/catalog/*/tests/
+skills/catalog/*/examples/
+skills/catalog/*/docs/
+skills/catalog/*/scripts/
+skills/catalog/*/references/
+skills/catalog/*/.github/
+skills/catalog/*/.gitignore
+skills/catalog/*/.loki/
+skills/catalog/*/node_modules/
+skills/catalog/**/*.gif
+skills/catalog/**/*.png
+skills/catalog/**/*.jpg
+skills/catalog/**/*.jpeg
+skills/catalog/**/*.svg
+skills/catalog/**/*.mp4
+skills/catalog/**/*.cast
+skills/catalog/**/*.db*
+skills/catalog/**/*.py
+skills/catalog/**/*.sh
+skills/catalog/**/*.json
+skills/catalog/**/package-lock.json

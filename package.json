@@ -1,0 +1,89 @@
+{
+  "name": "@devam17/nexusagent",
+  "version": "1.0.0",
+  "description": "Self-mastering AI agent with GoalDNA, Mastery Engine, 959+ skills, and multi-provider LLM support",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "nexus": "./bin/nexus.js"
+  },
+  "files": [
+    "bin/",
+    "packages/*/src/**/*.ts",
+    "packages/*/package.json",
+    "apps/cli/src/**/*.ts",
+    "apps/cli/package.json",
+    "skills/catalog/*/SKILL.md",
+    "skills/caveman/SKILL.md",
+    "tsconfig.json"
+  ],
+  "keywords": [
+    "ai-agent", "llm", "self-improving", "goaldna", "mastery-engine",
+    "react-loop", "anthropic", "openai", "nvidia", "ollama", "skills"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/devam17/nexusagent.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "tsx watch packages/core/src/index.ts",
+    "start": "tsx apps/cli/src/index.ts start",
+    "chat": "tsx apps/cli/src/index.ts chat",
+    "init": "tsx apps/cli/src/index.ts init",
+    "mastery": "tsx apps/cli/src/index.ts mastery",
+    "catalog": "tsx apps/cli/src/index.ts catalog",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:watch": "vitest watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint packages apps --ext .ts",
+    "clean": "rm -rf dist .tsbuildinfo"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "openai": "^4.77.0",
+    "@google/generative-ai": "^0.21.0",
+    "zod": "^3.24.0",
+    "commander": "^12.1.0",
+    "chalk": "^5.4.0",
+    "ora": "^8.1.1",
+    "inquirer": "^12.4.2",
+    "express": "^4.21.2",
+    "ws": "^8.18.0",
+    "node-fetch": "^3.3.2",
+    "cheerio": "^1.0.0",
+    "nodemailer": "^6.9.16",
+    "chokidar": "^4.0.2",
+    "date-fns": "^4.1.0",
+    "uuid": "^11.0.5",
+    "boxen": "^8.0.1",
+    "cli-table3": "^0.6.5",
+    "p-queue": "^8.0.1",
+    "eventemitter3": "^5.0.1",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "tsx": "^4.19.2",
+    "vitest": "^2.1.9",
+    "@vitest/coverage-v8": "^2.1.9",
+    "@types/node": "^22.10.6",
+    "@types/express": "^5.0.0",
+    "@types/ws": "^8.5.13",
+    "@types/nodemailer": "^6.4.17",
+    "@types/uuid": "^10.0.0",
+    "@types/inquirer": "^9.0.7",
+    "madge": "^8.0.0"
+  }
+}

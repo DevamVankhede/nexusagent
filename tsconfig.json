@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "outDir": "./dist",
+    "rootDir": ".",
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "sourceMap": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@nexusagent/core": ["./packages/core/src/index.ts"],
+      "@nexusagent/memory": ["./packages/memory/src/index.ts"],
+      "@nexusagent/mastery": ["./packages/mastery/src/index.ts"],
+      "@nexusagent/goaldna": ["./packages/goaldna/src/index.ts"],
+      "@nexusagent/skills": ["./packages/skills/src/index.ts"],
+      "@nexusagent/gateway": ["./packages/gateway/src/index.ts"]
+    }
+  },
+  "include": ["packages/**/*.ts", "apps/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+}
