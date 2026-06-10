@@ -43,6 +43,8 @@
     "init": "tsx apps/cli/src/index.ts init",
     "mastery": "tsx apps/cli/src/index.ts mastery",
     "catalog": "tsx apps/cli/src/index.ts catalog",
+    "schedule": "tsx apps/cli/src/index.ts schedule",
+    "scheduler": "tsx apps/cli/src/index.ts schedule daemon",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch",

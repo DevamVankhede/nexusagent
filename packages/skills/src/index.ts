@@ -19,6 +19,7 @@ import { BrowserSkill } from './skills/browser.js';
 import { EmailSkill } from './skills/email.js';
 import { ShellSkill } from './skills/shell.js';
 import { DateTimeSkill } from './skills/date-time.js';
+import { RememberSkill } from './skills/remember.js';
 
 export { BaseSkill } from './base-skill.js';
 export { SkillCatalog } from './catalog-loader.js';
@@ -35,6 +36,7 @@ export { BrowserSkill } from './skills/browser.js';
 export { EmailSkill } from './skills/email.js';
 export { ShellSkill } from './skills/shell.js';
 export { DateTimeSkill } from './skills/date-time.js';
+export { RememberSkill } from './skills/remember.js';
 
 /**
  * SkillRegistry — Central registry for all skills
@@ -107,5 +109,6 @@ export function createDefaultSkills(
     new EmailSkill(bus, config),
     new ShellSkill(bus, config),
     new DateTimeSkill(bus, config),
+    new RememberSkill(bus, config, memory),
   ];
 }

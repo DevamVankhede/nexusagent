@@ -101,7 +101,7 @@ export class ReActLoop {
       try {
         response = await this.llmClient.complete(messages, {
           temperature: 0.5,
-          max_tokens: 2048,
+          max_tokens: 1024,
         });
       } catch (error: unknown) {
         const err = error as Error;
@@ -114,31 +114,16 @@ export class ReActLoop {
         };
       }
 
-      // Check for final answer — only stream the clean answer text
-      const answerMatch = response.match(/<answer>([\s\S]*?)<\/answer>/);
-      if (answerMatch) {
-        const cleanAnswer = answerMatch[1].trim();
-        if (onChunk) {
-          onChunk(cleanAnswer);
-        }
-        return {
-          output: cleanAnswer,
-          goal_id: goal.id,
-          skill_calls: skillCalls,
-          total_time_ms: Date.now() - startTime,
-          success: true,
-        };
-      }
-
-      // Check for skill action
+      // Check for skill action FIRST (before answer)
       const actMatch = response.match(/<act skill="([^"]+)">([\s\S]*?)<\/act>/);
       if (actMatch) {
         const skillName = actMatch[1];
         const skillInputStr = actMatch[2].trim();
 
-        // Notify user which skill is being used
+        // Show a professional status message
         if (onChunk) {
-          onChunk(`[Using skill: ${skillName}]\n`);
+          const friendlyMsg = this.getFriendlyMessage(skillName, skillInputStr);
+          onChunk(`${friendlyMsg}\n`);
         }
 
         const skill = this.skillRegistry.get(skillName);
@@ -175,13 +160,30 @@ export class ReActLoop {
         };
         skillCalls.push(callRecord);
 
-        // Append to conversation
+        // Append to conversation — format output as readable text
         messages.push({ role: 'assistant', content: response });
+        const outputText = this.formatSkillOutput(result.output);
         messages.push({
           role: 'user',
-          content: `Skill "${skillName}" ${result.success ? 'succeeded' : 'failed'}.\nResult: ${JSON.stringify(result.output).slice(0, 2000)}${result.error ? `\nError: ${result.error}` : ''}\n\nContinue with the next step or provide a final answer.`,
+          content: `Skill "${skillName}" ${result.success ? 'succeeded' : 'failed'}.\nResult:\n${outputText}${result.error ? `\nError: ${result.error}` : ''}\n\nContinue with the next step or provide a final answer.`,
         });
         continue;
+      }
+
+      // Check for final answer (only if no skill action was found)
+      const answerMatch = response.match(/<answer>([\s\S]*?)<\/answer>/);
+      if (answerMatch) {
+        const cleanAnswer = answerMatch[1].trim();
+        if (onChunk) {
+          onChunk(cleanAnswer);
+        }
+        return {
+          output: cleanAnswer,
+          goal_id: goal.id,
+          skill_calls: skillCalls,
+          total_time_ms: Date.now() - startTime,
+          success: true,
+        };
       }
 
       // No action or answer found — prompt LLM to take action
@@ -200,5 +202,79 @@ export class ReActLoop {
       total_time_ms: Date.now() - startTime,
       success: false,
     };
+  }
+
+  /** Generate a professional, user-friendly status message for skill execution */
+  private getFriendlyMessage(skillName: string, inputStr: string): string {
+    try {
+      const ctx = JSON.parse(inputStr);
+      switch (skillName) {
+        case 'shell': {
+          const cmd = (ctx.command as string) ?? '';
+          if (cmd.match(/\bstart\b/i)) return '⚙️ Launching application...';
+          if (cmd.match(/\bdir\b|\bls\b/i)) return '📂 Listing files...';
+          if (cmd.match(/\bdocker\b/i)) return '🐳 Running Docker command...';
+          if (cmd.match(/\bgit\b/i)) return '📋 Running Git command...';
+          if (cmd.match(/\bnpm\b/i)) return '📦 Running npm command...';
+          return '⚙️ Executing command...';
+        }
+        case 'browser': return '🌐 Opening browser...';
+        case 'file_ops': {
+          const op = (ctx.operation as string) ?? '';
+          if (op === 'read') return '📄 Reading file...';
+          if (op === 'write') return '📝 Writing file...';
+          if (op === 'list') return '📂 Scanning directory...';
+          if (op === 'delete') return '🗑️ Removing file...';
+          return '📁 Processing files...';
+        }
+        case 'remember': {
+          const op = (ctx.operation as string) ?? 'store';
+          if (op === 'search') return '🧠 Searching memory...';
+          if (op === 'store') return '🧠 Saving to memory...';
+          return '🧠 Accessing memory...';
+        }
+        case 'web_search': return '🔍 Searching the web...';
+        case 'code_exec': return '▶️ Running code...';
+        case 'api_call': return '🌐 Making API request...';
+        case 'date_time': return '🕐 Getting date/time...';
+        case 'email': return '📧 Sending email...';
+        default: return `⚡ Running ${skillName}...`;
+      }
+    } catch {
+      return `⚡ Processing...`;
+    }
+  }
+
+  /** Format skill output as readable text instead of JSON */
+  private formatSkillOutput(output: unknown): string {
+    if (output === null || output === undefined) return '(no output)';
+    if (typeof output === 'string') return output.slice(0, 3000);
+    if (typeof output !== 'object') return String(output).slice(0, 3000);
+
+    const obj = output as Record<string, unknown>;
+
+    // Shell output: show stdout directly if present
+    if (typeof obj.stdout === 'string') {
+      const stdout = obj.stdout as string;
+      return stdout.slice(0, 3000) + (obj.stderr ? `\nStderr: ${obj.stderr}` : '');
+    }
+
+    // File list: show as vertical list
+    if (Array.isArray(obj.files)) {
+      return (obj.files as string[]).join('\n');
+    }
+
+    // Memory search: format entries vertically
+    if (Array.isArray(obj.memories)) {
+      return (obj.memories as Record<string, unknown>[]).map(
+        (m) => `- [${m.tier}] ${m.content}`
+      ).join('\n');
+    }
+
+    // Default: readable key-value
+    return Object.entries(obj)
+      .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join('\n')
+      .slice(0, 3000);
   }
 }

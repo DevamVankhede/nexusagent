@@ -37,10 +37,23 @@ export class ShellSkill extends BaseSkill {
   }
 
   async executeInternal(input: SkillInput): Promise<SkillResult> {
-    const command = (input.context.command as string) ?? input.task;
+    let command = (input.context.command as string) ?? input.task;
     const timeout = (input.context.timeout as number) ?? DEFAULT_TIMEOUT;
     const cwd = (input.context.cwd as string) ?? process.cwd();
     const start = Date.now();
+
+    // Fix Windows `start` commands with multi-word app names
+    // `start Docker Desktop` → `start "" "Docker Desktop"`
+    if (process.platform === 'win32') {
+      const startMatch = command.match(/^start\s+(.+)$/i);
+      if (startMatch && !startMatch[1].startsWith('"') && !startMatch[1].startsWith('/')) {
+        const target = startMatch[1].trim();
+        // If target contains spaces and isn't already quoted, quote it
+        if (target.includes(' ') && !target.startsWith('"')) {
+          command = `start "" "${target}"`;
+        }
+      }
+    }
 
     return new Promise<SkillResult>((resolve) => {
       const isWindows = process.platform === 'win32';

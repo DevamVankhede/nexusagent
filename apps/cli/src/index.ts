@@ -15,6 +15,8 @@ import { NexusGateway } from '@nexusagent/gateway';
 import EventEmitter from 'eventemitter3';
 import * as readline from 'readline';
 import { join, relative, extname, isAbsolute } from 'path';
+import { TaskScheduler } from '@nexusagent/scheduler';
+import type { ScheduleConfig } from '@nexusagent/scheduler';
 
 const program = new Command();
 
@@ -117,6 +119,14 @@ program
             console.log('\n[Agent finished with partial result]');
           }
           console.log(`\n[Goal: ${result.goal_id} | Skills: ${result.skill_calls.length} | Time: ${result.total_time_ms}ms]`);
+
+          // Auto-save conversation to episodic memory (fire-and-forget)
+          memory.remember(
+            `User: ${answer} | Agent: ${result.output.slice(0, 300)} | Skills used: ${result.skill_calls.map(s => s.skill).join(', ') || 'none'}`,
+            'episodic',
+            ['conversation', 'auto'],
+            'chat',
+          ).catch(() => {});
         } catch (error: unknown) {
           const err = error as Error;
           console.error(`Error: ${err.message}`);
@@ -428,6 +438,174 @@ catalogCmd
     const catalog = new SkillCatalog();
     const count = await catalog.count();
     console.log(`📚 ${count} skills indexed in catalog`);
+  });
+
+// ─── nexus schedule ────────────────────────────────────
+
+const scheduleCmd = program.command('schedule').description('Task scheduler — automate recurring tasks');
+
+scheduleCmd
+  .command('add <name> <schedule> <prompt...>')
+  .description('Add a recurring task (e.g. schedule add "daily-report" "daily at 9am" "generate daily summary")')
+  .action(async (name: string, scheduleStr: string, promptParts: string[]) => {
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+    const schedule = TaskScheduler.parseSchedule(scheduleStr);
+    const prompt = promptParts.join(' ');
+    const task = await scheduler.add(name, prompt, schedule);
+    console.log(`✓ Scheduled "${name}"`);
+    console.log(`  Schedule: ${TaskScheduler.formatSchedule(schedule)}`);
+    console.log(`  Prompt:   ${prompt}`);
+    console.log(`  Next run: ${task.nextRun ? new Date(task.nextRun).toLocaleString() : 'unknown'}`);
+    console.log(`  ID:       ${task.id}`);
+  });
+
+scheduleCmd
+  .command('list')
+  .description('List all scheduled tasks')
+  .action(async () => {
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+    const tasks = scheduler.list();
+    if (tasks.length === 0) {
+      console.log('No scheduled tasks. Add one with: nexus schedule add <name> <schedule> <prompt>');
+      console.log('');
+      console.log('Examples:');
+      console.log('  nexus schedule add "morning-brief" "daily at 9am" "summarize my tasks for today"');
+      console.log('  nexus schedule add "hourly-check" "every 2 hours" "check server status"');
+      console.log('  nexus schedule add "weekly-report" "weekly on friday" "generate weekly progress report"');
+      return;
+    }
+    console.log(`\n📋 Scheduled Tasks (${tasks.length}):\n`);
+    for (const task of tasks) {
+      const status = task.enabled ? '🟢' : '⚪';
+      const nextRun = task.nextRun ? new Date(task.nextRun).toLocaleString() : 'N/A';
+      const lastRun = task.lastRun ? new Date(task.lastRun).toLocaleString() : 'never';
+      console.log(`${status} ${task.name}`);
+      console.log(`   Schedule:  ${TaskScheduler.formatSchedule(task.schedule)}`);
+      console.log(`   Prompt:    ${task.prompt}`);
+      console.log(`   Next run:  ${nextRun}`);
+      console.log(`   Last run:  ${lastRun}`);
+      console.log(`   ID:        ${task.id}`);
+      console.log('');
+    }
+  });
+
+scheduleCmd
+  .command('remove <id>')
+  .description('Remove a scheduled task by ID')
+  .action(async (id: string) => {
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+    // Allow partial ID match
+    const tasks = scheduler.list();
+    const match = tasks.find(t => t.id === id || t.id.startsWith(id) || t.name === id);
+    if (!match) {
+      console.error(`Task "${id}" not found.`);
+      return;
+    }
+    const removed = await scheduler.remove(match.id);
+    if (removed) {
+      console.log(`✓ Removed task "${match.name}"`);
+    } else {
+      console.error(`Failed to remove task "${match.name}"`);
+    }
+  });
+
+scheduleCmd
+  .command('toggle <id>')
+  .description('Enable or disable a scheduled task')
+  .action(async (id: string) => {
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+    const tasks = scheduler.list();
+    const match = tasks.find(t => t.id === id || t.id.startsWith(id) || t.name === id);
+    if (!match) {
+      console.error(`Task "${id}" not found.`);
+      return;
+    }
+    const newState = !match.enabled;
+    await scheduler.toggle(match.id, newState);
+    console.log(`${newState ? '🟢 Enabled' : '⚪ Disabled'} task "${match.name}"`);
+  });
+
+scheduleCmd
+  .command('run <id>')
+  .description('Manually run a scheduled task now')
+  .action(async (id: string) => {
+    const config = await loadConfig();
+    if (!config) return;
+
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+    const tasks = scheduler.list();
+    const match = tasks.find(t => t.id === id || t.id.startsWith(id) || t.name === id);
+    if (!match) {
+      console.error(`Task "${id}" not found.`);
+      return;
+    }
+
+    console.log(`▶ Running task "${match.name}": ${match.prompt}`);
+    console.log('─'.repeat(40));
+
+    // Set up the same pipeline as chat
+    const provider = createProvider(config);
+    const bus = new EventEmitter();
+    const memory = MemoryManager.create(config);
+    const mastery = MasteryEngine.create(provider, bus, config);
+    const goaldna = GoalDNAEngine.create(provider);
+    const registry = new SkillRegistry();
+    createDefaultSkills(config, bus, memory, mastery, goaldna, provider).forEach(s => registry.register(s));
+    const loop = new ReActLoop(provider, registry, goaldna, memory, bus, config);
+
+    const result = await loop.run(match.prompt, (chunk: string) => {
+      process.stdout.write(chunk);
+    });
+    console.log(`\n[Goal: ${result.goal_id} | Skills: ${result.skill_calls.length} | Time: ${result.total_time_ms}ms]`);
+  });
+
+scheduleCmd
+  .command('daemon')
+  .description('Start the scheduler daemon (runs scheduled tasks in background)')
+  .action(async () => {
+    const config = await loadConfig();
+    if (!config) return;
+
+    const provider = createProvider(config);
+    const bus = new EventEmitter();
+    const memory = MemoryManager.create(config);
+    const mastery = MasteryEngine.create(provider, bus, config);
+    const goaldna = GoalDNAEngine.create(provider);
+    const registry = new SkillRegistry();
+    createDefaultSkills(config, bus, memory, mastery, goaldna, provider).forEach(s => registry.register(s));
+
+    const scheduler = new TaskScheduler();
+    await scheduler.load();
+
+    scheduler.setExecutor(async (task) => {
+      const loop = new ReActLoop(provider, registry, goaldna, memory, bus, config);
+      console.log(`\n[${new Date().toLocaleString()}] ▶ Running "${task.name}": ${task.prompt}`);
+      const result = await loop.run(task.prompt, (chunk: string) => {
+        process.stdout.write(chunk);
+      });
+      console.log(`\n[Goal: ${result.goal_id} | Skills: ${result.skill_calls.length} | Time: ${result.total_time_ms}ms]\n`);
+      return result.output;
+    });
+
+    await scheduler.start();
+    const tasks = scheduler.list().filter(t => t.enabled);
+    console.log(`🕐 Scheduler daemon started (${tasks.length} active task(s))`);
+    console.log('   Press Ctrl+C to stop\n');
+    for (const task of tasks) {
+      console.log(`   🟢 ${task.name} — ${TaskScheduler.formatSchedule(task.schedule)} — Next: ${task.nextRun ? new Date(task.nextRun).toLocaleString() : 'unknown'}`);
+    }
+
+    // Keep process alive
+    process.on('SIGINT', () => {
+      console.log('\nScheduler daemon stopped.');
+      scheduler.stop();
+      process.exit(0);
+    });
   });
 
 // ─── Helper ────────────────────────────────────────────

@@ -1,0 +1,9 @@
+{
+  "name": "@nexusagent/scheduler",
+  "version": "1.0.0",
+  "description": "Task scheduler for NexusAgent — automate recurring tasks",
+  "type": "module",
+  "main": "./src/scheduler.ts",
+  "types": "./src/scheduler.ts",
+  "license": "MIT"
+}

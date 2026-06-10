@@ -1,16 +1,15 @@
 /**
- * BrowserSkill — Browser automation (placeholder — requires puppeteer)
- * Note: Puppeteer was removed from dependencies. This skill provides the interface
- * but requires puppeteer to be installed separately.
+ * BrowserSkill — Launch browser and basic automation
  */
 
 import type { EventEmitter } from 'eventemitter3';
+import { spawn } from 'child_process';
 import type { SkillInput, SkillResult, ValidationResult, NexusConfig } from '@nexusagent/core';
 import { BaseSkill } from '../base-skill.js';
 
 export class BrowserSkill extends BaseSkill {
   name = 'browser';
-  description = 'Browser automation: navigate, screenshot, click, fill, scrape';
+  description = 'Launch browser, navigate URLs, basic automation';
 
   constructor(masteryBus: EventEmitter, config: NexusConfig) {
     super(masteryBus, config);
@@ -19,7 +18,7 @@ export class BrowserSkill extends BaseSkill {
   validate(input: SkillInput): ValidationResult {
     const errors: string[] = [];
     const op = input.context.operation as string | undefined;
-    const validOps = ['navigate', 'screenshot', 'click', 'fill', 'scrape'];
+    const validOps = ['launch', 'navigate', 'screenshot', 'click', 'fill', 'scrape'];
 
     if (!op) {
       errors.push('operation is required');
@@ -27,7 +26,7 @@ export class BrowserSkill extends BaseSkill {
       errors.push(`Unsupported operation: ${op}. Supported: ${validOps.join(', ')}`);
     }
 
-    if (!input.context.url) {
+    if (op !== 'launch' && !input.context.url) {
       errors.push('url is required');
     }
 
@@ -36,10 +35,33 @@ export class BrowserSkill extends BaseSkill {
 
   async executeInternal(input: SkillInput): Promise<SkillResult> {
     const start = Date.now();
+    const op = input.context.operation as string;
 
-    // Check if puppeteer is available
+    // Launch real browser
+    if (op === 'launch' || op === 'navigate') {
+      const url = (input.context.url as string) || 'about:blank';
+      const launched = this.launchBrowser(url);
+      if (launched) {
+        return {
+          success: true,
+          output: { message: `Browser launched: ${url}`, url },
+          duration_ms: Date.now() - start,
+          skill_name: this.name,
+          timestamp: new Date().toISOString(),
+        };
+      }
+      return {
+        success: false,
+        output: null,
+        error: 'Failed to launch browser. No supported browser found (Chrome, Edge, Firefox).',
+        duration_ms: Date.now() - start,
+        skill_name: this.name,
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    // For automation ops, try puppeteer
     try {
-      // Dynamic import — puppeteer is an optional dependency
       const puppeteerMod = await (Function('return import("puppeteer")')() as Promise<Record<string, Record<string, Function>>>);
       const puppeteerDefault = puppeteerMod.default;
       const browser = await puppeteerDefault.launch({ headless: true }) as Record<string, Function>;
@@ -47,16 +69,9 @@ export class BrowserSkill extends BaseSkill {
 
       try {
         const url = input.context.url as string;
-        const op = input.context.operation as string;
-
         await (page.goto as Function)(url, { timeout: 30000, waitUntil: 'domcontentloaded' });
 
         switch (op) {
-          case 'navigate': {
-            const title = await (page.title as Function)();
-            const content = await (page.evaluate as Function)('document.body.innerText');
-            return { success: true, output: { title, content }, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
-          }
           case 'screenshot': {
             const screenshot = await (page.screenshot as Function)({ encoding: 'base64' });
             return { success: true, output: { screenshot: String(screenshot) }, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
@@ -87,11 +102,42 @@ export class BrowserSkill extends BaseSkill {
       return {
         success: false,
         output: null,
-        error: 'Browser skill requires puppeteer. Install with: npm install puppeteer',
+        error: `Operation "${op}" requires puppeteer. Install: npm install puppeteer. For launching a real browser, use operation "launch".`,
         duration_ms: Date.now() - start,
         skill_name: this.name,
         timestamp: new Date().toISOString(),
       };
+    }
+  }
+
+  /** Launch the user's default browser with a URL */
+  private launchBrowser(url: string): boolean {
+    const platform = process.platform;
+    let cmd: string;
+    let args: string[];
+
+    if (platform === 'win32') {
+      // Use start without empty title — just the URL
+      cmd = 'cmd';
+      args = ['/c', 'start', url];
+    } else if (platform === 'darwin') {
+      cmd = 'open';
+      args = [url];
+    } else {
+      cmd = 'xdg-open';
+      args = [url];
+    }
+
+    try {
+      const proc = spawn(cmd, args, {
+        detached: true,
+        stdio: 'ignore',
+        shell: platform === 'win32',
+      });
+      proc.unref();
+      return true;
+    } catch {
+      return false;
     }
   }
 }

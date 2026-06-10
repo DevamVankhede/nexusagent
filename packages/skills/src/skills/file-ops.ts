@@ -4,7 +4,7 @@
 
 import type { EventEmitter } from 'eventemitter3';
 import { readFile, writeFile, appendFile, unlink, readdir, stat, mkdir, rename, copyFile } from 'fs/promises';
-import { join, dirname } from 'path';
+import { join, dirname, isAbsolute } from 'path';
 import type { SkillInput, SkillResult, ValidationResult, NexusConfig } from '@nexusagent/core';
 import { BaseSkill } from '../base-skill.js';
 
@@ -45,7 +45,8 @@ export class FileOpsSkill extends BaseSkill {
 
   async executeInternal(input: SkillInput): Promise<SkillResult> {
     const op = input.context.operation as string;
-    const filePath = join(process.cwd(), input.context.path as string);
+    const rawPath = input.context.path as string;
+    const filePath = rawPath && isAbsolute(rawPath) ? rawPath : join(process.cwd(), rawPath ?? '.');
     const start = Date.now();
 
     switch (op) {
@@ -67,7 +68,7 @@ export class FileOpsSkill extends BaseSkill {
         return { success: true, output: { deleted: true }, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
       }
       case 'list': {
-        const dirPath = input.context.path ? join(process.cwd(), input.context.path as string) : process.cwd();
+        const dirPath = rawPath && isAbsolute(rawPath) ? rawPath : (rawPath ? join(process.cwd(), rawPath) : process.cwd());
         const files = await readdir(dirPath);
         return { success: true, output: { files }, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
       }
