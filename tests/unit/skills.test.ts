@@ -30,6 +30,8 @@ const mockConfig: NexusConfig = {
   slack: { enabled: false, botToken: '', appToken: '' },
   telegram: { enabled: false, botToken: '' },
   logging: { level: 'info', file: '.nexus/nexus.log' },
+  maxIterations: 15,
+  maxTokens: 2048,
 };
 
 function createMockLLM(): ILLMClient {
@@ -237,7 +239,7 @@ describe('SkillForgeSkill', () => {
     const bus = new EventEmitter();
     const llm = createMockLLM();
     (llm.complete as ReturnType<typeof vi.fn>).mockResolvedValue(
-      '---\nname: my-new-skill\ndescription: A generated skill\ntriggers: ["test"]\n---\n\n# My New Skill'
+      `import type { EventEmitter } from 'eventemitter3';\nimport { BaseSkill } from '../base-skill.js';\n\nexport class MyNewSkillSkill extends BaseSkill {\n  name = 'my-new-skill';\n  description = 'A generated skill';\n\n  async executeInternal(input: any) {\n    return { success: true, output: { result: 'My New Skill' } };\n  }\n}`
     );
 
     const skill = new SkillForgeSkill(bus, mockConfig, llm);
@@ -249,8 +251,8 @@ describe('SkillForgeSkill', () => {
 
     const result = await skill.execute(input);
     expect(result.success).toBe(true);
-    const output = result.output as { skill_name: string; content: string };
+    const output = result.output as { skill_name: string; code: string };
     expect(output.skill_name).toBe('my-new-skill');
-    expect(output.content).toContain('My New Skill');
+    expect(output.code).toContain('MyNewSkillSkill');
   });
 });

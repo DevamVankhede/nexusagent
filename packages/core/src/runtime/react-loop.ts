@@ -12,8 +12,6 @@ import type { GoalDNAEngine } from '@nexusagent/goaldna';
 import type { MemoryManager } from '@nexusagent/memory';
 import { buildSystemPrompt } from './system-prompt.js';
 
-const MAX_ITERATIONS = 15;
-
 export class ReActLoop {
   private llmClient: ILLMClient;
   private skillRegistry: SkillRegistry;
@@ -21,6 +19,7 @@ export class ReActLoop {
   private memoryManager: MemoryManager;
   private masteryBus: EventEmitter;
   private config: NexusConfig;
+  private _lastResponses?: string[];
 
   /**
    * @param llmClient - LLM client
@@ -90,18 +89,20 @@ export class ReActLoop {
     const systemPrompt = buildSystemPrompt(this.config, skills, goal, memoryResult.entries);
 
     // Step 4: Start ReAct loop
+    this._lastResponses = [];
     const messages: LLMMessage[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: input },
     ];
 
-    for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+    const maxIterations = this.config.maxIterations ?? 15;
+    for (let iteration = 0; iteration < maxIterations; iteration++) {
       // Call LLM
       let response: string;
       try {
         response = await this.llmClient.complete(messages, {
           temperature: 0.5,
-          max_tokens: 1024,
+          max_tokens: this.config.maxTokens ?? 2048,
         });
       } catch (error: unknown) {
         const err = error as Error;
@@ -184,6 +185,22 @@ export class ReActLoop {
           total_time_ms: Date.now() - startTime,
           success: true,
         };
+      }
+
+      // Early-exit: detect repeated identical LLM responses
+      if (!this._lastResponses) this._lastResponses = [];
+      this._lastResponses.push(response.slice(0, 100));
+      if (this._lastResponses.length > 3) {
+        const last3 = this._lastResponses.slice(-3);
+        if (last3.every(r => r === last3[0])) {
+          return {
+            output: 'Agent detected a loop and stopped. Please rephrase your request.',
+            goal_id: goal.id,
+            skill_calls: skillCalls,
+            total_time_ms: Date.now() - startTime,
+            success: false,
+          };
+        }
       }
 
       // No action or answer found — prompt LLM to take action

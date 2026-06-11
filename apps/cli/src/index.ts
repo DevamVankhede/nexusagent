@@ -10,8 +10,8 @@ import { MemoryManager } from '@nexusagent/memory';
 import { MasteryEngine } from '@nexusagent/mastery';
 import { GoalDNAEngine } from '@nexusagent/goaldna';
 import { SkillRegistry, createDefaultSkills, SkillCatalog } from '@nexusagent/skills';
-import { ReActLoop } from '@nexusagent/core';
-import { NexusGateway } from '@nexusagent/gateway';
+import { ReActLoop, NexusAgent } from '@nexusagent/core';
+import { NexusGateway, TelegramGateway } from '@nexusagent/gateway';
 import EventEmitter from 'eventemitter3';
 import * as readline from 'readline';
 import { join, relative, extname, isAbsolute } from 'path';
@@ -76,6 +76,21 @@ program
     const gateway = new NexusGateway(config, memory, mastery, goaldna, registry);
     gateway.setAgentRunner((input: string) => loop.run(input));
 
+    await gateway.start();
+  });
+
+// ─── nexus telegram ────────────────────────────────────
+
+program
+  .command('telegram')
+  .description('Start the Telegram bot gateway')
+  .action(async () => {
+    const config = await loadConfig();
+    if (!config) return;
+
+    const agent = new NexusAgent(config);
+    const gateway = new TelegramGateway(config);
+    gateway.setAgentRunner(input => agent.run(input));
     await gateway.start();
   });
 

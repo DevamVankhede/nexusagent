@@ -1,0 +1,11 @@
+{
+  "provider": "anthropic",
+  "apiKey": "sk-ant-...",
+  "model": "claude-sonnet-4-6",
+  "masteryEngine": true,
+  "masteryThreshold": 60,
+  "goalDNA": true,
+  "memory": "persistent",
+  "maxIterations": 20,
+  "maxTokens": 2048
+}

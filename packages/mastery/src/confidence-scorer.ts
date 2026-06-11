@@ -1,32 +1,44 @@
 /**
- * ConfidenceScorer — Updates skill confidence using exponential moving average
+ * ConfidenceScorer — EMA-based confidence with per-context buckets
  */
 
-/** EMA weight for new observations */
 const ALPHA = 0.2;
+const BUCKET_ALPHA = 0.3;
+
+export interface ContextBucket {
+  context: string;
+  confidence: number;
+  samples: number;
+}
 
 export class ConfidenceScorer {
-  /**
-   * Record a successful skill execution
-   * @param current - Current confidence score (0-100)
-   * @param streak - Current streak count
-   * @returns Updated confidence and streak
-   */
   recordSuccess(current: number, streak: number): { confidence: number; streak: number } {
-    const confidence = Math.min(100, Math.round(current * (1 - ALPHA) + 100 * ALPHA));
-    const newStreak = streak >= 0 ? streak + 1 : 1;
-    return { confidence, streak: newStreak };
+    return {
+      confidence: Math.min(100, Math.round(current * (1 - ALPHA) + 100 * ALPHA)),
+      streak: streak >= 0 ? streak + 1 : 1,
+    };
   }
 
-  /**
-   * Record a failed skill execution
-   * @param current - Current confidence score (0-100)
-   * @param streak - Current streak count
-   * @returns Updated confidence and streak
-   */
   recordFailure(current: number, streak: number): { confidence: number; streak: number } {
-    const confidence = Math.max(0, Math.round(current * (1 - ALPHA) + 0 * ALPHA));
-    const newStreak = streak <= 0 ? streak - 1 : -1;
-    return { confidence, streak: newStreak };
+    return {
+      confidence: Math.max(0, Math.round(current * (1 - ALPHA) + 0 * ALPHA)),
+      streak: streak <= 0 ? streak - 1 : -1,
+    };
+  }
+
+  updateBucket(bucket: ContextBucket | undefined, success: boolean, context: string): ContextBucket {
+    if (!bucket) return { context, confidence: success ? 70 : 30, samples: 1 };
+    const target = success ? 100 : 0;
+    return {
+      context,
+      confidence: Math.round(bucket.confidence * (1 - BUCKET_ALPHA) + target * BUCKET_ALPHA),
+      samples: bucket.samples + 1,
+    };
+  }
+
+  /** Get contextual confidence: blends global + bucket if available */
+  effectiveConfidence(global: number, bucket?: ContextBucket): number {
+    if (!bucket || bucket.samples < 3) return global;
+    return Math.round(global * 0.6 + bucket.confidence * 0.4);
   }
 }

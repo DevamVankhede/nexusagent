@@ -31,68 +31,70 @@ export class SkillForgeSkill extends BaseSkill {
     const description = input.task;
     const start = Date.now();
 
+    const prompt = `You are a TypeScript expert writing NexusAgent skills.
+
+Create a TypeScript skill class for: "${description}"
+
+The skill must extend BaseSkill and follow this exact pattern:
+
+\`\`\`typescript
+import type { EventEmitter } from 'eventemitter3';
+import type { SkillInput, SkillResult, ValidationResult, NexusConfig } from '@nexusagent/core';
+import { BaseSkill } from '../base-skill.js';
+
+export class ExampleSkill extends BaseSkill {
+  name = 'example_skill';
+  description = 'One line description';
+
+  constructor(masteryBus: EventEmitter, config: NexusConfig) {
+    super(masteryBus, config);
+  }
+
+  validate(input: SkillInput): ValidationResult {
+    // validate input.context fields
+    return { valid: true, errors: [] };
+  }
+
+  async executeInternal(input: SkillInput): Promise<SkillResult> {
+    const start = Date.now();
     try {
-      const prompt = `Generate a SKILL.md file for an AI skill described as: ${description}
+      // implementation
+      return { success: true, output: {}, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
+    } catch (e: unknown) {
+      return { success: false, output: null, error: (e as Error).message, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
+    }
+  }
+}
+\`\`\`
 
-Format the output as:
----
-name: skill-name
-description: One-line description
-triggers: ["trigger1", "trigger2"]
----
+Return ONLY the TypeScript code, no explanation, no markdown fences.`;
 
-# Skill Name
+    try {
+      const skillCode = await this.llmClient.complete([{ role: 'user', content: prompt }], { temperature: 0.3, max_tokens: 1500 });
+      const clean = skillCode.replace(/```typescript\n?/g, '').replace(/```\n?/g, '').trim();
 
-## Purpose
-Brief description of what this skill does.
+      // Extract class name and skill name
+      const classMatch = clean.match(/export class (\w+)/);
+      const nameMatch = clean.match(/name = ['"]([^'"]+)['"]/);
+      const className = classMatch?.[1] ?? `ForgedSkill${Date.now()}`;
+      const skillName = nameMatch?.[1] ?? `forged_${Date.now()}`;
 
-## Usage
-How to invoke this skill and what parameters it needs.
+      await mkdir(SKILLS_DIR, { recursive: true });
+      const tsPath = join(SKILLS_DIR, `${skillName}.ts`);
+      const mdPath = join(SKILLS_DIR, `${skillName}.md`);
 
-## Implementation
-Step-by-step implementation details.
-
-## Error Handling
-How to handle failures gracefully.`;
-
-      const skillContent = await this.llmClient.complete([
-        { role: 'user', content: prompt },
-      ], { temperature: 0.5, max_tokens: 1000 });
-
-      // Extract skill name from content
-      const nameMatch = skillContent.match(/name:\s*(.+)/);
-      const skillName = nameMatch ? nameMatch[1].trim() : `skill-${Date.now()}`;
-
-      // Save to .nexus/skills/
-      try {
-        await mkdir(SKILLS_DIR, { recursive: true });
-      } catch {
-        // dir exists
-      }
-      const filePath = join(SKILLS_DIR, `${skillName}.md`);
-      await writeFile(filePath, skillContent, 'utf-8');
+      await writeFile(tsPath, clean, 'utf-8');
+      await writeFile(mdPath, `---\nname: ${skillName}\ngenerated: true\n---\n\n${description}`, 'utf-8');
 
       return {
         success: true,
-        output: {
-          skill_name: skillName,
-          file_path: filePath,
-          content: skillContent,
-        },
+        output: { skill_name: skillName, class_name: className, ts_path: tsPath, md_path: mdPath, code: clean.slice(0, 500) + '...' },
         duration_ms: Date.now() - start,
         skill_name: this.name,
         timestamp: new Date().toISOString(),
       };
-    } catch (error: unknown) {
-      const err = error as Error;
-      return {
-        success: false,
-        output: null,
-        error: `Skill forge failed: ${err.message}`,
-        duration_ms: Date.now() - start,
-        skill_name: this.name,
-        timestamp: new Date().toISOString(),
-      };
+    } catch (e: unknown) {
+      return { success: false, output: null, error: (e as Error).message, duration_ms: Date.now() - start, skill_name: this.name, timestamp: new Date().toISOString() };
     }
   }
 }

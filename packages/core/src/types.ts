@@ -37,6 +37,10 @@ export const NexusConfigSchema = z.object({
     level: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
     file: z.string().default('.nexus/nexus.log'),
   }).default({}),
+  maxIterations: z.number().min(1).max(50).default(15),
+  maxTokens: z.number().min(256).max(8192).default(2048),
+  braveApiKey: z.string().optional(),
+  serpApiKey: z.string().optional(),
 });
 
 /** Full NexusAgent configuration */

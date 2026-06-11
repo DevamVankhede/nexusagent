@@ -20,6 +20,10 @@ import { EmailSkill } from './skills/email.js';
 import { ShellSkill } from './skills/shell.js';
 import { DateTimeSkill } from './skills/date-time.js';
 import { RememberSkill } from './skills/remember.js';
+import { WebScrapeSkill } from './skills/web-scrape.js';
+import { DelegateSkill } from './skills/delegate.js';
+import { VisionSkill } from './skills/vision.js';
+import { McpToolSkill } from './skills/mcp-tool.js';
 
 export { BaseSkill } from './base-skill.js';
 export { SkillCatalog } from './catalog-loader.js';
@@ -37,6 +41,10 @@ export { EmailSkill } from './skills/email.js';
 export { ShellSkill } from './skills/shell.js';
 export { DateTimeSkill } from './skills/date-time.js';
 export { RememberSkill } from './skills/remember.js';
+export { WebScrapeSkill } from './skills/web-scrape.js';
+export { DelegateSkill } from './skills/delegate.js';
+export { VisionSkill } from './skills/vision.js';
+export { McpToolSkill } from './skills/mcp-tool.js';
 
 /**
  * SkillRegistry — Central registry for all skills
@@ -110,5 +118,9 @@ export function createDefaultSkills(
     new ShellSkill(bus, config),
     new DateTimeSkill(bus, config),
     new RememberSkill(bus, config, memory),
+    new WebScrapeSkill(bus, config),
+    new DelegateSkill(bus, config, llm),
+    new VisionSkill(bus, config, llm),
+    new McpToolSkill(bus, config),
   ];
 }

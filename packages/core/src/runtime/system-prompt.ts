@@ -105,6 +105,14 @@ export function buildSystemPrompt(
   parts.push('- NEVER pretend you executed something. If the user asks you to do something actionable, use a skill to ACTUALLY DO IT.');
   parts.push('- If a command fails, report the real error in your <answer>.');
   parts.push('- Shell skill format: <act skill="shell">{"command": "actual command here"}</act>');
+  parts.push('- When the user asks to search AND read the full content of a result, use web_search THEN web_scrape in sequence.');
+  parts.push('- When the user shares an image path or URL, use the vision skill to analyze it.');
+  parts.push('- For large multi-part tasks (research + write + save), use the delegate skill to run sub-tasks in parallel, then synthesize results in your <answer>.');
+  parts.push('- When calling mcp_tool, always include the serverUrl, toolName, and params. Ask the user for the serverUrl if not provided.');
+  parts.push('');
+  parts.push('## PARALLEL TASKS (delegate skill):');
+  parts.push('- When user asks for research, comparison, or multi-topic tasks → break into parallel sub-tasks using delegate.');
+  parts.push('- Example: "Research TypeScript vs Python" → delegate({ tasks: ["Key strengths of TypeScript", "Key strengths of Python", "Common use cases comparison"] })');
   parts.push('');
   parts.push('## EXAMPLES (follow these exactly):');
   parts.push('');

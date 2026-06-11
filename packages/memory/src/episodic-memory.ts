@@ -1,95 +1,130 @@
 /**
- * EpisodicMemory — Tier 2: JSON file store in .nexus/memory/episodes/
- * One file per episode, named by UUID.
+ * EpisodicMemory — SQLite-backed episode store with FTS5 full-text search
  */
-
-import { readFile, writeFile, readdir, unlink, mkdir } from 'fs/promises';
-import { join } from 'path';
+import Database from 'better-sqlite3';
+import { mkdirSync, existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
+import { dirname, join } from 'path';
 import type { MemoryEntry } from '@nexusagent/core';
 
-const DEFAULT_DIR = '.nexus/memory/episodes';
+const DEFAULT_DB = '.nexus/memory/episodes.db';
 
 export class EpisodicMemory {
-  private dir: string;
+  private db: Database.Database;
 
-  /**
-   * @param dir - Directory to store episode JSON files
-   */
-  constructor(dir: string = DEFAULT_DIR) {
-    this.dir = dir;
-  }
+  constructor(dbPath: string = DEFAULT_DB) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+    this.db = new Database(dbPath);
+    this.db.pragma('journal_mode = WAL');
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS episodes (
+        id TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tags TEXT NOT NULL,
+        source TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT
+      );
+      CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts
+        USING fts5(id UNINDEXED, content, tags, tokenize='porter ascii');
+    `);
 
-  /**
-   * Store a memory entry as a JSON file
-   * @param entry - The memory entry to persist
-   */
-  async store(entry: MemoryEntry): Promise<void> {
-    try {
-      await mkdir(this.dir, { recursive: true });
-    } catch {
-      // directory may already exist
-    }
-    const filePath = join(this.dir, `${entry.id}.json`);
-    await writeFile(filePath, JSON.stringify(entry, null, 2), 'utf-8');
-  }
-
-  /**
-   * Retrieve a memory entry by ID
-   * @param id - The entry ID
-   * @returns The entry or undefined if not found
-   */
-  async retrieve(id: string): Promise<MemoryEntry | undefined> {
-    try {
-      const filePath = join(this.dir, `${id}.json`);
-      const raw = await readFile(filePath, 'utf-8');
-      return JSON.parse(raw) as MemoryEntry;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * Search episodic memory by substring match
-   * @param q - The search query
-   * @param limit - Maximum number of results
-   * @returns Array of matching entries
-   */
-  async search(q: string, limit: number = 20): Promise<MemoryEntry[]> {
-    try {
-      await mkdir(this.dir, { recursive: true });
-    } catch {
-      // ignore
-    }
-    const files = await readdir(this.dir);
-    const jsonFiles = files.filter((f: string) => f.endsWith('.json'));
-    const results: MemoryEntry[] = [];
-    const lower = q.toLowerCase();
-
-    for (const file of jsonFiles) {
-      if (results.length >= limit) break;
+    // Migrate old JSON memories if they exist
+    const oldJsonDir = '.nexus/memory/episodes';
+    if (existsSync(oldJsonDir)) {
       try {
-        const raw = await readFile(join(this.dir, file), 'utf-8');
-        const entry = JSON.parse(raw) as MemoryEntry;
-        if (entry.content.toLowerCase().includes(lower)) {
-          results.push(entry);
+        const files = readdirSync(oldJsonDir).filter(f => f.endsWith('.json'));
+        if (files.length > 0) {
+          console.log(`[EpisodicMemory] Migrating ${files.length} legacy JSON memories to SQLite...`);
+          const insert = this.db.prepare(`
+            INSERT OR REPLACE INTO episodes (id, tier, content, tags, source, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `);
+          const insertFts = this.db.prepare(`
+            INSERT OR REPLACE INTO episodes_fts (id, content, tags) VALUES (?, ?, ?)
+          `);
+          
+          for (const file of files) {
+            try {
+              const filePath = join(oldJsonDir, file);
+              const raw = readFileSync(filePath, 'utf-8');
+              const entry = JSON.parse(raw) as MemoryEntry;
+              const tagsStr = JSON.stringify(entry.tags);
+              
+              const runInsert = this.db.transaction(() => {
+                insert.run(entry.id, entry.tier, entry.content, tagsStr, entry.source, entry.created_at, entry.expires_at ?? null);
+                insertFts.run(entry.id, entry.content, tagsStr);
+              });
+              runInsert();
+              
+              unlinkSync(filePath); // Delete JSON to prevent double migration
+            } catch (err) {
+              console.error(`[EpisodicMemory] Failed migrating memory file ${file}:`, err);
+            }
+          }
         }
-      } catch {
-        // skip corrupt files
+      } catch (err) {
+        console.error('[EpisodicMemory] Migration failed:', err);
       }
     }
-
-    return results;
   }
 
-  /**
-   * Delete an episode file by ID
-   * @param id - The entry ID to delete
-   */
-  async delete(id: string): Promise<void> {
-    try {
-      await unlink(join(this.dir, `${id}.json`));
-    } catch {
-      // file may not exist
+  async store(entry: MemoryEntry): Promise<void> {
+    const insert = this.db.prepare(`
+      INSERT OR REPLACE INTO episodes (id, tier, content, tags, source, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertFts = this.db.prepare(`
+      INSERT OR REPLACE INTO episodes_fts (id, content, tags) VALUES (?, ?, ?)
+    `);
+    const tagsStr = JSON.stringify(entry.tags);
+    const run = this.db.transaction(() => {
+      insert.run(entry.id, entry.tier, entry.content, tagsStr, entry.source, entry.created_at, entry.expires_at ?? null);
+      insertFts.run(entry.id, entry.content, tagsStr);
+    });
+    run();
+  }
+
+  async search(q: string, limit: number = 20): Promise<MemoryEntry[]> {
+    const escaped = q.replace(/[^a-zA-Z0-9\s]/g, '').trim();
+    if (!escaped) {
+      return [];
     }
+    const rows = this.db.prepare(`
+      SELECT e.* FROM episodes e
+      JOIN episodes_fts f ON e.id = f.id
+      WHERE episodes_fts MATCH '${escaped}*'
+      ORDER BY rank
+      LIMIT ?
+    `).all(limit) as Record<string, unknown>[];
+    return rows.map(r => ({
+      id: r.id as string,
+      tier: r.tier as 'episodic',
+      content: r.content as string,
+      tags: JSON.parse(r.tags as string),
+      source: r.source as string,
+      created_at: r.created_at as string,
+      expires_at: r.expires_at as string | undefined,
+    }));
+  }
+
+  async retrieve(id: string): Promise<MemoryEntry | undefined> {
+    const row = this.db.prepare('SELECT * FROM episodes WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    const result: MemoryEntry = {
+      id: row.id as string,
+      tier: row.tier as 'episodic',
+      content: row.content as string,
+      tags: JSON.parse(row.tags as string),
+      source: row.source as string,
+      created_at: row.created_at as string,
+    };
+    if (row.expires_at) result.expires_at = row.expires_at as string;
+    return result;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM episodes WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM episodes_fts WHERE id = ?').run(id);
   }
 }

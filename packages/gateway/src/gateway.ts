@@ -25,7 +25,7 @@ export class NexusGateway {
   private startTime: number = Date.now();
   private runningTasks: Map<string, Promise<AgentResult>> = new Map();
   private completedTasks: Map<string, AgentResult> = new Map();
-  private agentRunner: ((input: string) => Promise<AgentResult>) | null = null;
+  private agentRunner: ((input: string, onChunk?: (chunk: string) => void) => Promise<AgentResult>) | null = null;
 
   constructor(
     config: NexusConfig,
@@ -47,7 +47,7 @@ export class NexusGateway {
    * Set the agent runner function for processing tasks
    * @param runner - Function that takes input and returns AgentResult
    */
-  setAgentRunner(runner: (input: string) => Promise<AgentResult>): void {
+  setAgentRunner(runner: (input: string, onChunk?: (chunk: string) => void) => Promise<AgentResult>): void {
     this.agentRunner = runner;
   }
 
@@ -119,6 +119,32 @@ export class NexusGateway {
       } catch (error: unknown) {
         const err = error as Error;
         res.status(500).json({ error: err.message });
+      }
+    });
+
+    // SSE streaming endpoint
+    this.app.post('/stream', async (req: Request, res: Response) => {
+      const { input } = req.body as { input: string };
+      if (!input) { res.status(400).json({ error: 'input required' }); return; }
+      if (!this.agentRunner) { res.status(503).json({ error: 'Agent not ready' }); return; }
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+
+      const send = (data: Record<string, unknown>) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+
+      try {
+        const result = await this.agentRunner(input, (chunk: string) => {
+          send({ type: 'chunk', content: chunk });
+        });
+        send({ type: 'result', data: result });
+        res.write('data: [DONE]\n\n');
+        res.end();
+      } catch (err: unknown) {
+        send({ type: 'error', error: (err as Error).message });
+        res.end();
       }
     });
 
