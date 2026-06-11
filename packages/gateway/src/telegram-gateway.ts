@@ -11,7 +11,7 @@ export class TelegramGateway {
   private running = false;
 
   constructor(config: NexusConfig) {
-    this.token = config.telegram?.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? '';
+    this.token = (config.telegram?.botToken || process.env.TELEGRAM_BOT_TOKEN) ?? '';
     if (!this.token) throw new Error('TELEGRAM_BOT_TOKEN not set in config or environment');
   }
 

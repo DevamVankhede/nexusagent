@@ -74,12 +74,14 @@ export class EpisodicMemory {
       INSERT OR REPLACE INTO episodes (id, tier, content, tags, source, created_at, expires_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
+    const deleteFts = this.db.prepare('DELETE FROM episodes_fts WHERE id = ?');
     const insertFts = this.db.prepare(`
-      INSERT OR REPLACE INTO episodes_fts (id, content, tags) VALUES (?, ?, ?)
+      INSERT INTO episodes_fts (id, content, tags) VALUES (?, ?, ?)
     `);
     const tagsStr = JSON.stringify(entry.tags);
     const run = this.db.transaction(() => {
       insert.run(entry.id, entry.tier, entry.content, tagsStr, entry.source, entry.created_at, entry.expires_at ?? null);
+      deleteFts.run(entry.id);
       insertFts.run(entry.id, entry.content, tagsStr);
     });
     run();
@@ -126,5 +128,10 @@ export class EpisodicMemory {
   async delete(id: string): Promise<void> {
     this.db.prepare('DELETE FROM episodes WHERE id = ?').run(id);
     this.db.prepare('DELETE FROM episodes_fts WHERE id = ?').run(id);
+  }
+
+  /** Close the database connection (for cleanup/testing) */
+  close(): void {
+    this.db.close();
   }
 }
